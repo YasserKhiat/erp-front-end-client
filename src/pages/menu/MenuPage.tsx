@@ -1,295 +1,239 @@
-import { useState } from 'react'
-import { motion, AnimatePresence } from 'framer-motion'
-import { useQuery } from '@tanstack/react-query'
-import { getMenuItems, getCategories } from '@/api/menuService'
-import { Card, Skeleton } from '@/components/ui/index'
-import { Button } from '@/components/ui/Button'
-import { Input } from '@/components/ui/Input'
-import { ChefHat, Search, Filter, Star, ShoppingCart } from 'lucide-react'
-import { useToastStore } from '@/store/toastStore'
+﻿import { useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { motion, useReducedMotion } from 'framer-motion'
+import { Heart, Search, UtensilsCrossed } from 'lucide-react'
+import { toast } from 'sonner'
+import AppLayout from '@/components/layout/AppLayout'
+import { Badge, Button, Card, CardBody, Input, Skeleton } from '@/components/ui'
+import { useCategoriesQuery, useMenuQuery } from '@/hooks/useMenu'
+import useDebounce from '@/hooks/useDebounce'
+import {
+  useAddFavoriteMutation,
+  useFavoritesQuery,
+  useRemoveFavoriteMutation,
+} from '@/hooks/useProfile'
+import { useAddToCartMutation } from '@/hooks/useCart'
+import { itemIsAvailable } from '@/lib/menuUtils'
+import { safeReactText } from '@/lib/safeDisplay'
+import { MenuItem } from '@/types/api.types'
+import { formatPrice, handleApiError, toNumber } from '@/utils'
+import { ErrorState } from '@/components/shared/ErrorState'
+import { EmptyState } from '@/components/shared/EmptyState'
 
-export function MenuPage() {
-  const [page, setPage] = useState(1)
-  const [limit, setLimit] = useState(12)
-  const [selectedCategory, setSelectedCategory] = useState<string | null>(null)
-  const [searchQuery, setSearchQuery] = useState('')
-  const [hoveredItem, setHoveredItem] = useState<string | null>(null)
-  const addToast = useToastStore((state) => state.addToast)
+function MenuPage() {
+  const [search, setSearch] = useState('')
+  const [categoryId, setCategoryId] = useState('')
+  const debouncedSearch = useDebounce(search, 300)
+  const prefersReducedMotion = useReducedMotion()
 
-  const { data: menuData, isLoading: menuLoading } = useQuery({
-    queryKey: ['menu-items', { page, limit, categoryId: selectedCategory, search: searchQuery }],
-    queryFn: () =>
-      getMenuItems({
-        page,
-        limit,
-        categoryId: selectedCategory || undefined,
-        search: searchQuery || undefined,
-        availableOnly: false,
-      }),
+  const categoriesQuery = useCategoriesQuery()
+  const menuQuery = useMenuQuery({
+    categoryId: categoryId || undefined,
+    search: debouncedSearch || undefined,
   })
+  const favoritesQuery = useFavoritesQuery()
+  const addFavorite = useAddFavoriteMutation()
+  const removeFavorite = useRemoveFavoriteMutation()
+  const addToCart = useAddToCartMutation()
 
-  const { data: categoriesData, isLoading: categoriesLoading } = useQuery({
-    queryKey: ['categories'],
-    queryFn: () => getCategories(),
-  })
+  const categories = categoriesQuery.data ?? []
+  const dishes: MenuItem[] = menuQuery.data ?? []
 
-  const handleAddToCart = (item: any) => {
-    addToast(`${item.name} ajouté au panier`, 'success')
+  const favoriteIds = useMemo(
+    () => new Set((favoritesQuery.data ?? []).map((f) => f.id)),
+    [favoritesQuery.data]
+  )
+
+  const dishImage = (d: MenuItem) => d.imageUrl ?? d.image
+
+  const toggleFavorite = (item: MenuItem, e: React.MouseEvent) => {
+    e.preventDefault()
+    e.stopPropagation()
+    const isFav = favoriteIds.has(item.id)
+    if (isFav) {
+      removeFavorite.mutate(item.id, {
+        onSuccess: () => toast.success('Retiré des favoris'),
+        onError: (err) => toast.error(handleApiError(err)),
+      })
+    } else {
+      addFavorite.mutate(item.id, {
+        onSuccess: () => toast.success('Ajouté aux favoris'),
+        onError: (err) => toast.error(handleApiError(err)),
+      })
+    }
   }
 
-  const handleCategoryChange = (categoryId: string | null) => {
-    setSelectedCategory(categoryId)
-    setPage(1)
+  const handleAddToCart = (item: MenuItem, e: React.MouseEvent) => {
+    e.preventDefault()
+    e.stopPropagation()
+    if (!itemIsAvailable(item)) {
+      toast.message("Ce plat n'est pas disponible.")
+      return
+    }
+    addToCart.mutate(
+      { menuItemId: item.id, quantity: 1 },
+      {
+        onSuccess: () => toast.success(`${safeReactText(item.name)} ajouté au panier.`),
+        onError: (err) => toast.error(handleApiError(err)),
+      }
+    )
   }
-
-  const containerVariants = {
-    hidden: { opacity: 0 },
-    visible: {
-      opacity: 1,
-      transition: {
-        staggerChildren: 0.1,
-        delayChildren: 0.1,
-      },
-    },
-  }
-
-  const itemVariants = {
-    hidden: { opacity: 0, y: 20 },
-    visible: {
-      opacity: 1,
-      y: 0,
-      transition: { duration: 0.4 },
-    },
-  }
-
-  const totalPages = menuData?.meta ? Math.ceil(menuData.meta.total / limit) : 1
 
   return (
-    <div className="space-y-8">
-      {/* Header */}
-      <motion.div
-        initial={{ opacity: 0, y: -20 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="space-y-6"
-      >
-        <div>
-          <h1 className="text-4xl font-bold mb-2">Notre Menu</h1>
-          <p className="text-neutral-600">
-            Découvrez nos délicieux plats préparés avec soin par nos chefs.
-          </p>
-        </div>
+    <AppLayout>
+      <section className="space-y-6">
+        <header className="space-y-1">
+          <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">Menu</h1>
+          <p className="text-sm text-muted-foreground">Choisissez vos plats et ajoutez-les au panier.</p>
+        </header>
 
-        {/* Filters */}
-        <div className="space-y-4">
-          <div className="flex flex-col md:flex-row gap-4">
-            <div className="flex-1">
-              <Input
-                placeholder="Rechercher un plat..."
-                value={searchQuery}
-                onChange={(e) => {
-                  setSearchQuery(e.target.value)
-                  setPage(1)
-                }}
-                icon={<Search className="w-4 h-4" />}
-              />
-            </div>
-            <motion.button
-              whileHover={{ scale: 1.05 }}
-              whileTap={{ scale: 0.95 }}
-              className="px-4 py-2 rounded-lg border border-neutral-200 hover:bg-neutral-50 transition-colors flex items-center gap-2 text-neutral-600"
-            >
-              <Filter className="w-4 h-4" />
-              Filtres
-            </motion.button>
+        <div className="sticky top-14 z-20 -mx-4 border-b border-border bg-muted/80 px-4 py-3 backdrop-blur md:top-0 md:mx-0 md:rounded-2xl md:border md:bg-card">
+          <div className="relative mb-3 md:mb-0">
+            <Input
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Rechercher un plat..."
+              className="rounded-lg pl-10"
+            />
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground/60" />
           </div>
-
-          {/* Categories */}
-          <div className="flex gap-3 overflow-x-auto pb-2 -mx-4 px-4 md:mx-0 md:px-0">
-            <motion.button
-              whileHover={{ scale: 1.05 }}
-              whileTap={{ scale: 0.95 }}
-              onClick={() => handleCategoryChange(null)}
-              className={`whitespace-nowrap px-4 py-2 rounded-lg font-medium transition-all flex-shrink-0 ${
-                selectedCategory === null
-                  ? 'bg-primary-500 text-white'
-                  : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200'
+          <div className="mt-3 flex gap-2 overflow-x-auto pb-1 md:mt-4">
+            <button
+              type="button"
+              onClick={() => setCategoryId('')}
+              className={`shrink-0 rounded-full px-4 py-2 text-sm font-medium transition-colors ${
+                categoryId === ''
+                  ? 'bg-primary text-primary-foreground shadow-sm'
+                  : 'bg-card text-foreground ring-1 ring-border hover:bg-muted'
               }`}
             >
               Tous
-            </motion.button>
-
-            {categoriesLoading ? (
-              Array(5)
-                .fill(0)
-                .map((_, i) => <Skeleton key={i} className="w-24 h-10 rounded-lg" />)
-            ) : (
-              categoriesData?.data?.map((cat: any) => (
-                <motion.button
-                  key={cat.id}
-                  whileHover={{ scale: 1.05 }}
-                  whileTap={{ scale: 0.95 }}
-                  onClick={() => handleCategoryChange(cat.id)}
-                  className={`whitespace-nowrap px-4 py-2 rounded-lg font-medium transition-all flex-shrink-0 ${
-                    selectedCategory === cat.id
-                      ? 'bg-primary-500 text-white'
-                      : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200'
-                  }`}
-                >
-                  {cat.name}
-                </motion.button>
-              ))
-            )}
+            </button>
+            {categoriesQuery.isLoading
+              ? Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-9 w-24 shrink-0 rounded-full" />)
+              : categories.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => setCategoryId(c.id)}
+                    className={`shrink-0 rounded-full px-4 py-2 text-sm font-medium transition-colors ${
+                      categoryId === c.id
+                        ? 'bg-primary text-primary-foreground shadow-sm'
+                        : 'bg-card text-foreground ring-1 ring-border hover:bg-muted'
+                    }`}
+                  >
+                    {c.name}
+                  </button>
+                ))}
           </div>
         </div>
-      </motion.div>
 
-      {/* Items Grid */}
-      <motion.div
-        variants={containerVariants}
-        initial="hidden"
-        animate="visible"
-        className="grid md:grid-cols-2 lg:grid-cols-3 gap-6"
-      >
-        <AnimatePresence>
-          {menuLoading ? (
-            Array(limit)
-              .fill(0)
-              .map((_, i) => (
-                <motion.div key={`skeleton-${i}`} variants={itemVariants}>
-                  <Skeleton className="h-80 rounded-2xl" />
-                </motion.div>
-              ))
-          ) : menuData?.data && menuData.data.length > 0 ? (
-            menuData.data.map((item: any) => (
-              <motion.div
-                key={item.id}
-                variants={itemVariants}
-                layout
-                onHoverStart={() => setHoveredItem(item.id)}
-                onHoverEnd={() => setHoveredItem(null)}
-              >
-                <Card className="h-full flex flex-col overflow-hidden hover" hover>
-                  <div className="relative h-48 bg-neutral-100 overflow-hidden">
-                    {item.image ? (
-                      <img
-                        src={item.image}
-                        alt={item.name}
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <div className="flex items-center justify-center h-full">
-                        <ChefHat className="w-16 h-16 text-neutral-300" />
-                      </div>
-                    )}
-
-                    {hoveredItem === item.id && (
-                      <motion.div
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1 }}
-                        exit={{ opacity: 0 }}
-                        className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent flex items-end p-4"
-                      >
-                        <div className="flex items-center gap-1">
-                          <Star className="w-4 h-4 text-yellow-400 fill-yellow-400" />
-                          <span className="text-white text-sm font-medium">4.5</span>
-                        </div>
-                      </motion.div>
-                    )}
-
-                    {!item.available && (
-                      <div className="absolute inset-0 bg-black/50 flex items-center justify-center">
-                        <span className="text-white font-bold">Indisponible</span>
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="flex-1 p-4 flex flex-col">
-                    <div className="flex items-start justify-between mb-2">
-                      <div className="flex-1">
-                        <h3 className="font-bold text-lg line-clamp-2">{item.name}</h3>
-                        {item.category && (
-                          <p className="text-xs text-neutral-500 mt-1">{item.category.name}</p>
-                        )}
-                      </div>
-                    </div>
-
-                    <p className="text-sm text-neutral-600 line-clamp-2 mb-4 flex-1">
-                      {item.description || 'Plat délicieux préparé avec soin'}
-                    </p>
-
-                    <div className="flex items-center justify-between mt-auto pt-4 border-t border-neutral-200">
-                      <span className="text-2xl font-bold text-primary-500">{item.price}€</span>
-                      <motion.button
-                        whileHover={{ scale: 1.05 }}
-                        whileTap={{ scale: 0.95 }}
-                        disabled={!item.available}
-                        onClick={() => handleAddToCart(item)}
-                        className="p-2 rounded-lg bg-primary-100 text-primary-600 hover:bg-primary-200 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                      >
-                        <ShoppingCart className="w-5 h-5" />
-                      </motion.button>
-                    </div>
-                  </div>
-                </Card>
-              </motion.div>
-            ))
-          ) : (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              className="col-span-full py-12 text-center"
-            >
-              <ChefHat className="w-16 h-16 text-neutral-300 mx-auto mb-4" />
-              <p className="text-neutral-600 text-lg">Aucun plat trouvé</p>
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </motion.div>
-
-      {/* Pagination */}
-      {totalPages > 1 && (
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="flex items-center justify-center gap-2 pt-8 border-t border-neutral-200"
-        >
-          <Button
-            variant="ghost"
-            onClick={() => setPage(Math.max(1, page - 1))}
-            disabled={page === 1}
-          >
-            Précédent
-          </Button>
-
-          <div className="flex gap-1">
-            {Array.from({ length: totalPages }, (_, i) => i + 1)
-              .slice(Math.max(0, page - 2), Math.min(totalPages, page + 1))
-              .map((p) => (
-                <motion.button
-                  key={p}
-                  whileHover={{ scale: 1.05 }}
-                  whileTap={{ scale: 0.95 }}
-                  onClick={() => setPage(p)}
-                  className={`w-10 h-10 rounded-lg font-medium transition-all ${
-                    page === p
-                      ? 'bg-primary-500 text-white'
-                      : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200'
-                  }`}
-                >
-                  {p}
-                </motion.button>
-              ))}
+        {menuQuery.isLoading ? (
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            {Array.from({ length: 6 }).map((_, index) => (
+              <Skeleton key={index} className="h-72 rounded-2xl" />
+            ))}
           </div>
+        ) : menuQuery.isError ? (
+          <ErrorState
+            message={handleApiError(menuQuery.error, 'Impossible de charger le menu.')}
+            onRetry={() => void menuQuery.refetch()}
+          />
+        ) : dishes.length === 0 ? (
+          <EmptyState
+            icon={UtensilsCrossed}
+            title="Aucun plat"
+            description="Aucun plat ne correspond à votre recherche ou à cette catégorie."
+            actionLabel="Réinitialiser la recherche"
+            onAction={() => {
+              setSearch('')
+              setCategoryId('')
+            }}
+          />
+        ) : (
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            {dishes.map((dish) => {
+              const price = toNumber(dish.price)
+              if (Number.isNaN(price)) {
+                return null
+              }
+              const available = itemIsAvailable(dish)
+              const isFav = favoriteIds.has(dish.id)
+              return (
+                <motion.div
+                  key={dish.id}
+                  whileHover={prefersReducedMotion ? undefined : { scale: 1.02 }}
+                  transition={{ type: 'spring', stiffness: 400, damping: 25 }}
+                >
+                  <Link to={`/menu/${dish.id}`} className="block h-full">
+                    <Card className="h-full overflow-hidden rounded-2xl shadow-sm transition-shadow hover:shadow-md">
+                      {dishImage(dish) ? (
+                        <img
+                          src={dishImage(dish)}
+                          alt={safeReactText(dish.name) || 'Plat'}
+                          className="h-44 w-full object-cover"
+                        />
+                      ) : (
+                        <div className="flex h-44 items-center justify-center bg-muted text-muted-foreground/60">
+                          <UtensilsCrossed className="h-10 w-10" />
+                        </div>
+                      )}
+                      <CardBody className="space-y-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <h3 className="text-base font-semibold text-foreground">
+                              {safeReactText(dish.name) || 'Plat'}
+                            </h3>
+                            <p className="text-sm text-muted-foreground">
+                              {safeReactText(dish.category?.name) || 'Plat'}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            className="rounded-full p-2 text-muted-foreground/50 hover:bg-muted hover:text-primary"
+                            aria-label={isFav ? 'Retirer des favoris' : 'Ajouter aux favoris'}
+                            onClick={(e) => toggleFavorite(dish, e)}
+                          >
+                            <Heart
+                              className={`h-5 w-5 ${isFav ? 'fill-primary text-primary' : ''}`}
+                            />
+                          </button>
+                        </div>
 
-          <Button
-            variant="ghost"
-            onClick={() => setPage(Math.min(totalPages, page + 1))}
-            disabled={page === totalPages}
-          >
-            Suivant
-          </Button>
-        </motion.div>
-      )}
-    </div>
+                        <p className="line-clamp-2 text-sm leading-relaxed text-muted-foreground">
+                          {safeReactText(dish.description) || 'Sans description.'}
+                        </p>
+
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-lg font-semibold text-primary">{formatPrice(dish.price)}</p>
+                          <Badge variant={available ? 'success' : 'danger'}>
+                            {available ? 'Disponible' : 'Indisponible'}
+                          </Badge>
+                        </div>
+
+                        <div className="flex gap-2 pt-1">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="flex-1 rounded-xl"
+                            disabled={!available || addToCart.isPending}
+                            onClick={(e) => handleAddToCart(dish, e)}
+                          >
+                            Panier
+                          </Button>
+                        </div>
+                      </CardBody>
+                    </Card>
+                  </Link>
+                </motion.div>
+              )
+            })}
+          </div>
+        )}
+      </section>
+    </AppLayout>
   )
 }
+
+export default MenuPage

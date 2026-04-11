@@ -1,215 +1,142 @@
-import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
-import { motion, AnimatePresence } from 'framer-motion'
+﻿import type { ComponentType } from 'react'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
+import {
+  CalendarDays,
+  CreditCard,
+  Gift,
+  Heart,
+  LogOut,
+  ShoppingCart,
+  User,
+  UtensilsCrossed,
+  Package,
+} from 'lucide-react'
+import { toast } from 'sonner'
 import { useAuthStore } from '@/store/authStore'
-import { Button } from '@/components/ui/Button'
-import { Menu, X, LogOut, User, Settings } from 'lucide-react'
-import { clsx } from 'clsx'
+import { useCartQuery } from '@/hooks/useCart'
+import { useCartUiStore } from '@/store/cartUiStore'
+import { useLogoutMutation } from '@/hooks/useAuth'
 
-export function Navbar() {
-  const { user, logout } = useAuthStore()
+interface NavigationItem {
+  to: string
+  label: string
+  icon: ComponentType<{ className?: string }>
+}
+
+const navigationItems: NavigationItem[] = [
+  { to: '/menu', label: 'Menu', icon: UtensilsCrossed },
+  { to: '/favorites', label: 'Favoris', icon: Heart },
+  { to: '/cart', label: 'Panier', icon: ShoppingCart },
+  { to: '/orders', label: 'Commandes', icon: Package },
+  { to: '/reservations', label: 'Réservations', icon: CalendarDays },
+  { to: '/loyalty', label: 'Fidélité', icon: Gift },
+  { to: '/payments', label: 'Paiements', icon: CreditCard },
+  { to: '/profile', label: 'Profil', icon: User },
+]
+
+function Navbar() {
+  const location = useLocation()
   const navigate = useNavigate()
-  const [isOpen, setIsOpen] = useState(false)
+  const { user } = useAuthStore()
+  const { setDrawerOpen } = useCartUiStore()
+  const logoutMutation = useLogoutMutation()
+  const { data: cart } = useCartQuery()
+
+  const cartCount = cart?.items?.reduce((sum, i) => sum + i.quantity, 0) ?? 0
+
+  const isActive = (to: string) =>
+    location.pathname === to || location.pathname.startsWith(`${to}/`)
 
   const handleLogout = () => {
-    logout()
-    navigate('/auth')
-    setIsOpen(false)
+    logoutMutation.mutate(undefined, {
+      onSuccess: () => toast.success('Déconnexion effectuée.'),
+      onError: () => toast.message('Session terminée.'),
+      onSettled: () => navigate('/auth?mode=login', { replace: true }),
+    })
   }
 
   return (
     <>
-      <nav className="sticky top-0 z-40 bg-white border-b border-neutral-200 shadow-sm">
-        <div className="container flex items-center justify-between h-16">
-          {/* Logo */}
-          <Link
-            to="/"
-            className="text-2xl font-bold bg-gradient-to-r from-primary-500 to-primary-600 bg-clip-text text-transparent"
-          >
-            RestaurantERP
-          </Link>
-
-          {/* Desktop Menu */}
-          <div className="hidden md:flex items-center gap-8">
-            {user ? (
-              <>
-                <Link
-                  to="/menu"
-                  className="text-neutral-600 hover:text-primary-500 font-medium transition-colors"
-                >
-                  Menu
-                </Link>
-                <Link
-                  to="/reservations"
-                  className="text-neutral-600 hover:text-primary-500 font-medium transition-colors"
-                >
-                  Réservations
-                </Link>
-                <Link
-                  to="/orders"
-                  className="text-neutral-600 hover:text-primary-500 font-medium transition-colors"
-                >
-                  Commandes
-                </Link>
-                <Link
-                  to="/loyalty"
-                  className="text-neutral-600 hover:text-primary-500 font-medium transition-colors"
-                >
-                  Fidélité
-                </Link>
-
-                <div className="flex items-center gap-4 pl-4 border-l border-neutral-200">
-                  <div className="w-10 h-10 rounded-full bg-primary-100 flex items-center justify-center">
-                    <User className="w-5 h-5 text-primary-600" />
-                  </div>
-                  <div>
-                    <p className="text-sm font-medium text-neutral-900">
-                      {user.firstName || user.email}
-                    </p>
-                    <p className="text-xs text-neutral-500">{user.email}</p>
-                  </div>
-
-                  <motion.button
-                    whileHover={{ scale: 1.1 }}
-                    whileTap={{ scale: 0.95 }}
-                    onClick={handleLogout}
-                    className="text-neutral-400 hover:text-red-500 transition-colors ml-4"
-                  >
-                    <LogOut className="w-5 h-5" />
-                  </motion.button>
-                </div>
-              </>
-            ) : (
-              <div className="flex gap-3">
-                <Button
-                  variant="ghost"
-                  onClick={() => navigate('/auth')}
-                >
-                  Connexion
-                </Button>
-                <Button
-                  variant="primary"
-                  onClick={() => navigate('/auth')}
-                >
-                  Inscription
-                </Button>
-              </div>
-            )}
+      <header className="fixed inset-x-0 top-0 z-40 flex h-14 items-center justify-between border-b border-border bg-background/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/80 md:hidden">
+        <Link to="/menu" className="flex items-center gap-2">
+          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+            <UtensilsCrossed className="h-5 w-5" />
           </div>
+          <span className="font-semibold text-foreground">Restaurant</span>
+        </Link>
+        <button
+          type="button"
+          className="relative rounded-lg p-2 text-foreground hover:bg-muted md:hidden"
+          aria-label="Ouvrir le panier"
+          onClick={() => setDrawerOpen(true)}
+        >
+          <ShoppingCart className="h-6 w-6" />
+          {cartCount > 0 ? (
+            <span className="absolute -right-0.5 -top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-[11px] font-semibold text-primary-foreground">
+              {cartCount > 99 ? '99+' : cartCount}
+            </span>
+          ) : null}
+        </button>
+      </header>
 
-          {/* Mobile Menu Toggle */}
+      <aside className="fixed inset-y-0 left-0 z-40 hidden w-60 flex-col border-r border-border bg-card md:flex">
+        <div className="border-b border-border px-5 py-5">
+          <Link to="/menu" className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary text-primary-foreground">
+              <UtensilsCrossed className="h-5 w-5" />
+            </div>
+            <div>
+              <p className="text-xs uppercase tracking-wide text-muted-foreground">Restaurant</p>
+              <p className="text-lg font-semibold text-foreground">Espace client</p>
+            </div>
+          </Link>
+        </div>
+
+        <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4">
+          {navigationItems.map((item) => {
+            const Icon = item.icon
+            const active = isActive(item.to)
+            return (
+              <Link
+                key={item.to}
+                to={item.to}
+                className={`flex items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium transition-colors ${
+                  active
+                    ? 'bg-primary/10 text-primary'
+                    : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                }`}
+              >
+                <span className="flex items-center gap-3">
+                  <Icon className="h-4 w-4" />
+                  {item.label}
+                </span>
+                {item.to === '/cart' && cartCount > 0 ? (
+                  <span className="rounded-full bg-primary px-2 py-0.5 text-xs text-primary-foreground">
+                    {cartCount}
+                  </span>
+                ) : null}
+              </Link>
+            )
+          })}
+        </nav>
+
+        <div className="border-t border-border p-3">
+          <div className="mb-2 rounded-xl bg-muted p-3">
+            <p className="text-sm font-semibold text-foreground">{user?.name ?? 'Client'}</p>
+            <p className="text-xs text-muted-foreground">{user?.email}</p>
+          </div>
           <button
-            className="md:hidden"
-            onClick={() => setIsOpen(!isOpen)}
+            type="button"
+            onClick={handleLogout}
+            className="flex w-full items-center justify-center gap-2 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm font-medium text-destructive hover:bg-destructive/15"
           >
-            {isOpen ? (
-              <X className="w-6 h-6" />
-            ) : (
-              <Menu className="w-6 h-6" />
-            )}
+            <LogOut className="h-4 w-4" />
+            Déconnexion
           </button>
         </div>
-      </nav>
-
-      {/* Mobile Menu */}
-      <AnimatePresence>
-        {isOpen && (
-          <motion.div
-            initial={{ opacity: 0, y: -10 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -10 }}
-            className="md:hidden bg-white border-b border-neutral-200 shadow-lg"
-          >
-            <div className="container py-4 flex flex-col gap-3">
-              {user ? (
-                <>
-                  <div className="pb-4 border-b border-neutral-200">
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-full bg-primary-100 flex items-center justify-center">
-                        <User className="w-5 h-5 text-primary-600" />
-                      </div>
-                      <div>
-                        <p className="text-sm font-medium text-neutral-900">
-                          {user.firstName || user.email}
-                        </p>
-                        <p className="text-xs text-neutral-500">{user.email}</p>
-                      </div>
-                    </div>
-                  </div>
-
-                  <Link
-                    to="/menu"
-                    className="py-2 text-neutral-600 hover:text-primary-500"
-                    onClick={() => setIsOpen(false)}
-                  >
-                    Menu
-                  </Link>
-                  <Link
-                    to="/reservations"
-                    className="py-2 text-neutral-600 hover:text-primary-500"
-                    onClick={() => setIsOpen(false)}
-                  >
-                    Réservations
-                  </Link>
-                  <Link
-                    to="/orders"
-                    className="py-2 text-neutral-600 hover:text-primary-500"
-                    onClick={() => setIsOpen(false)}
-                  >
-                    Commandes
-                  </Link>
-                  <Link
-                    to="/loyalty"
-                    className="py-2 text-neutral-600 hover:text-primary-500"
-                    onClick={() => setIsOpen(false)}
-                  >
-                    Fidélité
-                  </Link>
-                  <Link
-                    to="/profile"
-                    className="py-2 text-neutral-600 hover:text-primary-500 flex items-center gap-2"
-                    onClick={() => setIsOpen(false)}
-                  >
-                    <Settings className="w-4 h-4" />
-                    Profil
-                  </Link>
-
-                  <button
-                    onClick={handleLogout}
-                    className="mt-4 w-full py-2 text-red-500 hover:bg-red-50 rounded-lg transition-colors flex items-center justify-center gap-2"
-                  >
-                    <LogOut className="w-4 h-4" />
-                    Déconnexion
-                  </button>
-                </>
-              ) : (
-                <>
-                  <Button
-                    variant="ghost"
-                    fullWidth
-                    onClick={() => {
-                      navigate('/auth')
-                      setIsOpen(false)
-                    }}
-                  >
-                    Connexion
-                  </Button>
-                  <Button
-                    variant="primary"
-                    fullWidth
-                    onClick={() => {
-                      navigate('/auth')
-                      setIsOpen(false)
-                    }}
-                  >
-                    Inscription
-                  </Button>
-                </>
-              )}
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      </aside>
     </>
   )
 }
+
+export default Navbar

@@ -1,70 +1,43 @@
-import api from './client'
+import api, { unwrapResponse } from './axiosInstance'
+import { Cart, Order, OrderTracking, PlaceOrderPayload } from '@/types/api.types'
 
-export type OrderStatus = 'PENDING' | 'CONFIRMED' | 'PREPARING' | 'READY' | 'PICKED_UP' | 'DELIVERED' | 'CANCELLED'
-export type OrderType = 'DINE_IN' | 'TAKEAWAY' | 'DELIVERY'
-
-export interface OrderItem {
-  id: string
-  menuItemId: string
-  quantity: number
-  price: number
-}
-
-export interface Order {
-  id: string
-  clientId: string
-  orderType: OrderType
-  status: OrderStatus
-  totalAmount: number
-  items: OrderItem[]
-  tableId?: string
-  deliveryAddress?: string
-  notes?: string
-  createdAt: string
-  updatedAt: string
-}
-
-export interface CreateOrderRequest {
-  orderType: OrderType
-  items: Array<{
-    menuItemId: string
-    quantity: number
-  }>
-  tableId?: string
-  deliveryAddress?: string
-  notes?: string
-}
-
-export interface ListResponse<T> {
-  success: boolean
-  data: T[]
-  meta?: {
-    page: number
-    limit: number
-    total: number
-  }
-}
-
-export async function getOrders(params?: {
-  page?: number
-  limit?: number
-  status?: OrderStatus
-}) {
-  const response = await api.get<ListResponse<Order>>('/orders', { params })
-  return response.data
-}
-
-export async function getOrderById(orderId: string) {
-  const response = await api.get(`/orders/${orderId}`)
-  return response.data
-}
-
-export async function createOrder(data: CreateOrderRequest) {
-  const response = await api.post('/orders', data)
-  return response.data
-}
-
-export async function updateOrderStatus(orderId: string, status: OrderStatus) {
-  const response = await api.patch(`/orders/${orderId}`, { status })
-  return response.data
+export const orderService = {
+  getCart: async () => {
+    const res = await api.get<unknown>('/orders/cart')
+    return unwrapResponse<Cart>(res)
+  },
+  addToCart: async (body: { menuItemId: string; quantity: number }) => {
+    const res = await api.post<unknown>('/orders/cart/items', body)
+    return unwrapResponse<Cart>(res)
+  },
+  clearCart: async () => {
+    const res = await api.post<unknown>('/orders/cart/clear', {})
+    return unwrapResponse<Cart | { ok?: boolean }>(res)
+  },
+  placeOrder: async (payload: PlaceOrderPayload) => {
+    const res = await api.post<unknown>('/orders', payload)
+    return unwrapResponse<Order>(res)
+  },
+  getHistory: async (params?: { page?: number; limit?: number }) => {
+    const res = await api.get<unknown>('/orders/history', { params })
+    const raw = unwrapResponse<unknown>(res)
+    if (Array.isArray(raw)) {
+      return raw as Order[]
+    }
+    if (raw && typeof raw === 'object' && 'data' in raw && Array.isArray((raw as { data: Order[] }).data)) {
+      return (raw as { data: Order[] }).data
+    }
+    return [] as Order[]
+  },
+  getOrder: async (orderId: string) => {
+    const res = await api.get<unknown>(`/orders/${orderId}`)
+    return unwrapResponse<Order>(res)
+  },
+  trackOrder: async (orderId: string) => {
+    const res = await api.get<unknown>(`/orders/${orderId}/tracking`)
+    return unwrapResponse<OrderTracking>(res)
+  },
+  removeCartItem: async (orderId: string, orderItemId: string) => {
+    await api.delete(`/orders/${orderId}/items/${orderItemId}`)
+  },
 }

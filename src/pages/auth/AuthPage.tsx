@@ -1,307 +1,255 @@
-import { useState, useEffect } from 'react'
+﻿import { useEffect, useMemo } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { motion } from 'framer-motion'
+import { useForm } from 'react-hook-form'
+import { zodResolver } from '@hookform/resolvers/zod'
+import { z } from 'zod'
+import { motion, useReducedMotion } from 'framer-motion'
+import { UtensilsCrossed } from 'lucide-react'
+import { toast } from 'sonner'
+import type { FieldPath, UseFormSetError } from 'react-hook-form'
+import { Button, Input } from '@/components/ui'
+import { useLoginMutation, useRegisterMutation } from '@/hooks/useAuth'
 import { useAuthStore } from '@/store/authStore'
-import { useToastStore } from '@/store/toastStore'
-import { Button } from '@/components/ui/Button'
-import { Input } from '@/components/ui/Input'
-import { login, register } from '@/api/authService'
-import { Mail, Lock, User, ChefHat } from 'lucide-react'
+import { handleApiError } from '@/utils'
+import { ApiBusinessError } from '@/api/apiEnvelope'
 
-export function AuthPage() {
-  const navigate = useNavigate()
-  const [searchParams] = useSearchParams()
-  const mode = searchParams.get('mode') || 'login'
+const loginSchema = z.object({
+  email: z.string().email('Email invalide'),
+  password: z.string().min(6, 'Le mot de passe doit contenir au moins 6 caractères'),
+})
 
-  const { setUser, setToken, isAuthenticated } = useAuthStore()
-  const addToast = useToastStore((state) => state.addToast)
-
-  const [isLogin, setIsLogin] = useState(mode === 'login')
-  const [isLoading, setIsLoading] = useState(false)
-  const [formData, setFormData] = useState({
-    email: '',
-    password: '',
-    firstName: '',
-    lastName: '',
-    confirmPassword: '',
+const registerSchema = z
+  .object({
+    fullName: z.string().min(1, 'Le nom complet est requis'),
+    email: z.string().email('Email invalide'),
+    phone: z.string().optional(),
+    password: z.string().min(6, 'Le mot de passe doit contenir au moins 6 caractères'),
+    confirmPassword: z.string().min(6, 'Confirmation requise'),
   })
-  const [errors, setErrors] = useState<Record<string, string>>({})
+  .refine((values) => values.password === values.confirmPassword, {
+    message: 'Les mots de passe ne correspondent pas',
+    path: ['confirmPassword'],
+  })
+
+type LoginFormValues = z.infer<typeof loginSchema>
+type RegisterFormValues = z.infer<typeof registerSchema>
+
+function applyValidationFieldErrors<T extends Record<string, unknown>>(
+  err: unknown,
+  setError: UseFormSetError<T>
+): boolean {
+  if (err instanceof ApiBusinessError && err.code === 'VALIDATION_ERROR' && err.fieldErrors) {
+    Object.entries(err.fieldErrors).forEach(([field, msgs]) => {
+      const message = msgs[0]
+      if (message) {
+        setError(field as FieldPath<T>, { message })
+      }
+    })
+    return true
+  }
+  return false
+}
+
+function AuthPage() {
+  const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const { isAuthenticated } = useAuthStore()
+  const prefersReducedMotion = useReducedMotion()
+
+  const loginMutation = useLoginMutation()
+  const registerMutation = useRegisterMutation()
+
+  const mode = useMemo(() => searchParams.get('mode') ?? 'login', [searchParams])
+  const isLogin = mode !== 'register'
+
+  const loginForm = useForm<LoginFormValues>({
+    resolver: zodResolver(loginSchema),
+    defaultValues: {
+      email: '',
+      password: '',
+    },
+  })
+
+  const registerForm = useForm<RegisterFormValues>({
+    resolver: zodResolver(registerSchema),
+    defaultValues: {
+      fullName: '',
+      email: '',
+      phone: '',
+      password: '',
+      confirmPassword: '',
+    },
+  })
 
   useEffect(() => {
     if (isAuthenticated) {
-      navigate('/')
+      navigate('/menu', { replace: true })
     }
   }, [isAuthenticated, navigate])
 
-  const validateForm = () => {
-    const newErrors: Record<string, string> = {}
-
-    if (!formData.email.match(/^[^\s@]+@[^\s@]+\.[^\s@]+$/)) {
-      newErrors.email = 'Email invalide'
-    }
-
-    if (formData.password.length < 8) {
-      newErrors.password = 'Le mot de passe doit contenir au moins 8 caractères'
-    }
-
-    if (!isLogin) {
-      if (!formData.firstName.trim()) {
-        newErrors.firstName = 'Le prénom est requis'
-      }
-      if (!formData.lastName.trim()) {
-        newErrors.lastName = 'Le nom est requis'
-      }
-      if (formData.password !== formData.confirmPassword) {
-        newErrors.confirmPassword = 'Les mots de passe ne correspondent pas'
-      }
-    }
-
-    setErrors(newErrors)
-    return Object.keys(newErrors).length === 0
+  const switchMode = (nextMode: 'login' | 'register') => {
+    setSearchParams({ mode: nextMode })
   }
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-
-    if (!validateForm()) {
-      return
-    }
-
-    setIsLoading(true)
-
+  const handleLogin = async (values: LoginFormValues) => {
     try {
-      if (isLogin) {
-        const response = await login({
-          email: formData.email,
-          password: formData.password,
-        })
-
-        if ('data' in response && response.success) {
-          setToken(response.data.accessToken)
-          setUser(response.data.user)
-          addToast(
-            `Bienvenue ${response.data.user.fullName || response.data.user.email}!`,
-            'success'
-          )
-          navigate('/')
-        } else {
-          addToast(response.message || 'Erreur de connexion', 'error')
-        }
-      } else {
-        const response = await register({
-          email: formData.email,
-          password: formData.password,
-          firstName: formData.firstName,
-          lastName: formData.lastName,
-        })
-
-        if ('data' in response && response.success) {
-          setToken(response.data.accessToken)
-          setUser(response.data.user)
-          addToast('Inscription réussie!', 'success')
-          navigate('/')
-        } else {
-          addToast(response.message || 'Erreur d\'inscription', 'error')
-        }
+      await loginMutation.mutateAsync(values)
+      toast.success('Connexion réussie.')
+      navigate('/menu', { replace: true })
+    } catch (error) {
+      if (!applyValidationFieldErrors(error, loginForm.setError)) {
+        toast.error(handleApiError(error, 'Impossible de se connecter.'))
       }
-    } catch (error: unknown) {
-      const errorMsg = error instanceof Error ? error.message : 'Erreur inconnue'
-      console.error('Auth error:', errorMsg)
-      
-      if (errorMsg.includes('Network Error')) {
-        addToast('Erreur réseau - Le serveur n\'est pas accessible. Vérifiez que le backend fonctionne sur http://localhost:3000', 'error')
-      } else if (errorMsg.includes('CORS')) {
-        addToast('Erreur CORS - Configuration du serveur incorrecte', 'error')
-      } else {
-        addToast('Une erreur est survenue. Veuillez réessayer.', 'error')
-      }
-    } finally {
-      setIsLoading(false)
     }
   }
 
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const { name, value } = e.target
-    setFormData((prev) => ({
-      ...prev,
-      [name]: value,
-    }))
-    if (errors[name]) {
-      setErrors((prev) => ({
-        ...prev,
-        [name]: '',
-      }))
+  const handleRegister = async (values: RegisterFormValues) => {
+    try {
+      await registerMutation.mutateAsync({
+        email: values.email,
+        fullName: values.fullName,
+        password: values.password,
+        phone: values.phone?.trim() || undefined,
+      })
+      toast.success('Compte créé avec succès.')
+      navigate('/menu', { replace: true })
+    } catch (error) {
+      if (!applyValidationFieldErrors(error, registerForm.setError)) {
+        toast.error(handleApiError(error, 'Impossible de créer le compte.'))
+      }
     }
-  }
-
-  const containerVariants = {
-    hidden: { opacity: 0, y: 20 },
-    visible: {
-      opacity: 1,
-      y: 0,
-      transition: { duration: 0.6 },
-    },
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-primary-50 to-neutral-50 flex items-center justify-center px-4 py-8">
+    <div className="flex min-h-screen items-center justify-center bg-gradient-to-b from-accent to-background px-4 py-10">
       <motion.div
-        variants={containerVariants}
-        initial="hidden"
-        animate="visible"
-        className="w-full max-w-md"
+        key={isLogin ? 'login' : 'register'}
+        initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
+        animate={prefersReducedMotion ? undefined : { opacity: 1, y: 0 }}
+        transition={{ duration: 0.28 }}
+        className="w-full max-w-md rounded-2xl border border-border bg-card p-6 text-card-foreground shadow-sm sm:p-8"
       >
-        {/* Logo */}
-        <motion.div
-          animate={{ y: [0, -10, 0] }}
-          transition={{ duration: 4, repeat: Infinity, ease: 'easeInOut' }}
-          className="flex justify-center mb-8"
-        >
-          <div className="flex items-center gap-3 bg-white rounded-2xl px-6 py-4 shadow-lg">
-            <ChefHat className="w-8 h-8 text-primary-500" />
-            <span className="text-2xl font-bold bg-gradient-to-r from-primary-500 to-primary-600 bg-clip-text text-transparent">
-              RestaurantERP
-            </span>
+        <div className="mb-8 text-center">
+          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-primary text-primary-foreground">
+            <UtensilsCrossed className="h-6 w-6" />
           </div>
-        </motion.div>
+          <h1 className="text-2xl font-bold tracking-tight text-foreground">Espace client</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {isLogin ? 'Connectez-vous à votre compte' : 'Créez votre compte client'}
+          </p>
+        </div>
 
-        {/* Card */}
-        <motion.div
-          className="bg-white rounded-2xl shadow-lg p-8 border border-neutral-200"
-          whileHover={{ boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.1)' }}
-          transition={{ duration: 0.3 }}
-        >
-          {/* Tabs */}
-          <div className="flex gap-2 mb-8 bg-neutral-100 p-1 rounded-lg">
-            <button
-              onClick={() => {
-                setIsLogin(true)
-                setErrors({})
-              }}
-              className={`flex-1 py-2 rounded-md font-medium transition-all ${
-                isLogin
-                  ? 'bg-white text-primary-500 shadow-sm'
-                  : 'text-neutral-600 hover:text-neutral-900'
-              }`}
-            >
-              Connexion
-            </button>
-            <button
-              onClick={() => {
-                setIsLogin(false)
-                setErrors({})
-              }}
-              className={`flex-1 py-2 rounded-md font-medium transition-all ${
-                !isLogin
-                  ? 'bg-white text-primary-500 shadow-sm'
-                  : 'text-neutral-600 hover:text-neutral-900'
-              }`}
-            >
-              Inscription
-            </button>
-          </div>
+        <div className="mb-6 flex rounded-xl bg-muted p-1">
+          <button
+            type="button"
+            className={`flex-1 rounded-lg py-2 text-sm font-medium transition-colors ${
+              isLogin ? 'bg-card text-primary shadow-sm' : 'text-muted-foreground'
+            }`}
+            onClick={() => switchMode('login')}
+          >
+            Connexion
+          </button>
+          <button
+            type="button"
+            className={`flex-1 rounded-lg py-2 text-sm font-medium transition-colors ${
+              !isLogin ? 'bg-card text-primary shadow-sm' : 'text-muted-foreground'
+            }`}
+            onClick={() => switchMode('register')}
+          >
+            Inscription
+          </button>
+        </div>
 
-          {/* Form */}
-          <form onSubmit={handleSubmit} className="space-y-4">
-            {!isLogin && (
-              <>
-                <Input
-                  label="Prénom"
-                  placeholder="Jean"
-                  name="firstName"
-                  value={formData.firstName}
-                  onChange={handleChange}
-                  error={errors.firstName}
-                  icon={<User className="w-4 h-4" />}
-                />
-                <Input
-                  label="Nom"
-                  placeholder="Dupont"
-                  name="lastName"
-                  value={formData.lastName}
-                  onChange={handleChange}
-                  error={errors.lastName}
-                  icon={<User className="w-4 h-4" />}
-                />
-              </>
-            )}
-
+        {isLogin ? (
+          <form className="space-y-4" onSubmit={loginForm.handleSubmit(handleLogin)}>
             <Input
               label="Email"
               type="email"
-              placeholder="vous@example.com"
-              name="email"
-              value={formData.email}
-              onChange={handleChange}
-              error={errors.email}
-              icon={<Mail className="w-4 h-4" />}
+              placeholder="client@restaurant.local"
+              {...loginForm.register('email')}
+              error={loginForm.formState.errors.email?.message}
             />
-
             <Input
               label="Mot de passe"
               type="password"
               placeholder="••••••••"
-              name="password"
-              value={formData.password}
-              onChange={handleChange}
-              error={errors.password}
-              icon={<Lock className="w-4 h-4" />}
+              {...loginForm.register('password')}
+              error={loginForm.formState.errors.password?.message}
             />
-
-            {!isLogin && (
-              <Input
-                label="Confirmer le mot de passe"
-                type="password"
-                placeholder="••••••••"
-                name="confirmPassword"
-                value={formData.confirmPassword}
-                onChange={handleChange}
-                error={errors.confirmPassword}
-                icon={<Lock className="w-4 h-4" />}
-              />
-            )}
-
-            <Button
-              type="submit"
-              variant="primary"
-              fullWidth
-              size="lg"
-              isLoading={isLoading}
-              disabled={isLoading}
-            >
-              {isLogin ? 'Se connecter' : 'Créer un compte'}
+            <Button type="submit" className="w-full rounded-xl" isLoading={loginMutation.isPending}>
+              Se connecter
             </Button>
           </form>
+        ) : (
+          <form className="space-y-4" onSubmit={registerForm.handleSubmit(handleRegister)}>
+            <Input
+              label="Nom complet"
+              placeholder="Jean Dupont"
+              {...registerForm.register('fullName')}
+              error={registerForm.formState.errors.fullName?.message}
+            />
+            <Input
+              label="Email"
+              type="email"
+              placeholder="jean@example.com"
+              {...registerForm.register('email')}
+              error={registerForm.formState.errors.email?.message}
+            />
+            <Input
+              label="Téléphone (optionnel)"
+              type="tel"
+              placeholder="+33 6 12 34 56 78"
+              {...registerForm.register('phone')}
+              error={registerForm.formState.errors.phone?.message}
+            />
+            <Input
+              label="Mot de passe"
+              type="password"
+              placeholder="••••••••"
+              {...registerForm.register('password')}
+              error={registerForm.formState.errors.password?.message}
+            />
+            <Input
+              label="Confirmer le mot de passe"
+              type="password"
+              placeholder="••••••••"
+              {...registerForm.register('confirmPassword')}
+              error={registerForm.formState.errors.confirmPassword?.message}
+            />
+            <Button type="submit" className="w-full rounded-xl" isLoading={registerMutation.isPending}>
+              S&apos;inscrire
+            </Button>
+          </form>
+        )}
 
-          {/* Demo Accounts Info */}
-          {isLogin && (
-            <div className="mt-8 p-4 bg-neutral-50 rounded-lg border border-neutral-200">
-              <p className="text-xs font-semibold text-neutral-600 mb-2">
-                📝 Comptes de démonstration disponibles:
-              </p>
-              <ul className="text-xs text-neutral-600 space-y-1">
-                <li>
-                  <strong>Client:</strong> client@restaurant.local / Client123!
-                </li>
-                <li>
-                  <strong>Manager:</strong> manager@restaurant.local / Manager123!
-                </li>
-              </ul>
-            </div>
+        <div className="mt-6 border-t border-gray-200 pt-6 text-center text-sm text-gray-600">
+          {isLogin ? (
+            <p>
+              Nouveau client ?{' '}
+              <button
+                type="button"
+                className="font-medium text-primary hover:text-primary/90"
+                onClick={() => switchMode('register')}
+              >
+                Créer un compte
+              </button>
+            </p>
+          ) : (
+            <p>
+              Déjà un compte ?{' '}
+              <button
+                type="button"
+                className="font-medium text-primary hover:text-primary/90"
+                onClick={() => switchMode('login')}
+              >
+                Se connecter
+              </button>
+            </p>
           )}
-        </motion.div>
-
-        {/* Footer */}
-        <p className="text-center text-neutral-600 mt-6 text-sm">
-          {isLogin ? "N'avez-vous pas de compte? " : 'Vous avez déjà un compte? '}
-          <button
-            onClick={() => setIsLogin(!isLogin)}
-            className="text-primary-500 font-semibold hover:underline"
-          >
-            {isLogin ? 'Créer un' : 'Se connecter'}
-          </button>
-        </p>
+        </div>
       </motion.div>
     </div>
   )
 }
+
+export default AuthPage

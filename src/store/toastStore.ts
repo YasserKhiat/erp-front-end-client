@@ -1,46 +1,46 @@
 import { create } from 'zustand'
 
-export type ToastType = 'success' | 'error' | 'info' | 'warning'
-
-interface Toast {
+export interface Toast {
   id: string
   message: string
-  type: ToastType
+  type: 'success' | 'error' | 'info' | 'warning'
   duration?: number
 }
 
-interface ToastState {
+export interface ToastStore {
   toasts: Toast[]
-  addToast: (message: string, type: ToastType, duration?: number) => void
+  addToast: (toast: Omit<Toast, 'id'>) => void
   removeToast: (id: string) => void
-  clearAll: () => void
+  clearToasts: () => void
 }
 
-export const useToastStore = create<ToastState>((set) => ({
+export const useToastStore = create<ToastStore>((set) => ({
   toasts: [],
 
-  addToast: (message, type, duration = 3000) =>
-    set((state) => {
-      const id = `${Date.now()}-${Math.random()}`
-      const toast: Toast = { id, message, type, duration }
+  addToast: (toast) => {
+    const id = Math.random().toString(36).substr(2, 9)
+    const duration = toast.duration || 3000
 
-      const newToasts = [...state.toasts, toast]
+    set((state) => ({
+      toasts: [...state.toasts, { ...toast, id }],
+    }))
 
-      if (duration > 0) {
-        setTimeout(() => {
-          set((s) => ({
-            toasts: s.toasts.filter((t) => t.id !== id),
-          }))
-        }, duration)
-      }
+    if (duration > 0) {
+      setTimeout(() => {
+        set((state) => ({
+          toasts: state.toasts.filter((t) => t.id !== id),
+        }))
+      }, duration)
+    }
+  },
 
-      return { toasts: newToasts }
-    }),
-
-  removeToast: (id) =>
+  removeToast: (id) => {
     set((state) => ({
       toasts: state.toasts.filter((t) => t.id !== id),
-    })),
+    }))
+  },
 
-  clearAll: () => set({ toasts: [] }),
+  clearToasts: () => {
+    set({ toasts: [] })
+  },
 }))

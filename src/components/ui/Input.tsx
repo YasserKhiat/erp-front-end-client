@@ -1,63 +1,36 @@
-import { InputHTMLAttributes, ReactNode } from 'react'
-import { clsx } from 'clsx'
-import { motion } from 'framer-motion'
+import React from 'react'
+import { cn } from '@/lib/utils'
 
-interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
+export interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> {
   label?: string
   error?: string
   helperText?: string
-  icon?: ReactNode
-  fullWidth?: boolean
 }
 
-export function Input({
-  label,
-  error,
-  helperText,
-  icon,
-  fullWidth = true,
-  className,
-  ...props
-}: InputProps) {
-  return (
-    <div className={clsx(fullWidth && 'w-full')}>
-      {label && (
-        <label className="block text-sm font-medium text-neutral-700 mb-2">
-          {label}
-        </label>
-      )}
-
-      <div className="relative">
-        {icon && (
-          <div className="absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400">
-            {icon}
-          </div>
+const Input = React.forwardRef<HTMLInputElement, InputProps>(
+  ({ className, label, error, helperText, type = 'text', ...props }, ref) => (
+    <div className="w-full">
+      {label ? (
+        <label className="mb-2 block text-sm font-medium text-foreground">{label}</label>
+      ) : null}
+      <input
+        type={type}
+        ref={ref}
+        className={cn(
+          'flex h-10 w-full rounded-md border border-input bg-background px-4 py-2 text-sm font-medium transition-colors file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50',
+          error ? 'border-destructive' : '',
+          className
         )}
-
-        <input
-          className={clsx(
-            'input-field w-full',
-            icon && 'pl-10',
-            error && 'border-red-500 ring-2 ring-red-500/10',
-            className
-          )}
-          {...props}
-        />
-      </div>
-
-      {error && (
-        <motion.p
-          initial={{ opacity: 0, y: -5 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="text-sm text-red-500 mt-1"
-        >
-          {error}
-        </motion.p>
-      )}
-
-      {helperText && !error && (
-        <p className="text-sm text-neutral-400 mt-1">{helperText}</p>
-      )}
+        {...props}
+      />
+      {error ? <p className="mt-1 text-sm text-destructive">{error}</p> : null}
+      {helperText && !error ? (
+        <p className="mt-1 text-sm text-muted-foreground">{helperText}</p>
+      ) : null}
     </div>
   )
-}
+)
+
+Input.displayName = 'Input'
+
+export { Input }

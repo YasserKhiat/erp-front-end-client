@@ -1,56 +1,59 @@
-import { motion, AnimatePresence } from 'framer-motion'
+
 import { useToastStore } from '@/store/toastStore'
-import { CheckCircle2, AlertCircle, Info, AlertTriangle, X } from 'lucide-react'
+import { X, CheckCircle, AlertCircle, Info } from 'lucide-react'
 
-const toastIcons = {
-  success: <CheckCircle2 className="w-5 h-5 text-green-500" />,
-  error: <AlertCircle className="w-5 h-5 text-red-500" />,
-  info: <Info className="w-5 h-5 text-blue-500" />,
-  warning: <AlertTriangle className="w-5 h-5 text-yellow-500" />,
-}
+function Toast({ id, message, type, onClose }: {
+  id: string
+  message: string
+  type: 'success' | 'error' | 'info' | 'warning'
+  onClose: (id: string) => void
+}) {
+  const typeClasses = {
+    success: 'bg-green-50 text-green-800 border-green-200',
+    error: 'bg-red-50 text-red-800 border-red-200',
+    info: 'bg-blue-50 text-blue-800 border-blue-200',
+    warning: 'bg-yellow-50 text-yellow-800 border-yellow-200',
+  }
 
-const toastBgColors = {
-  success: 'bg-green-50 border-green-200',
-  error: 'bg-red-50 border-red-200',
-  info: 'bg-blue-50 border-blue-200',
-  warning: 'bg-yellow-50 border-yellow-200',
-}
-
-export function ToastContainer() {
-  const toasts = useToastStore((state) => state.toasts)
-  const removeToast = useToastStore((state) => state.removeToast)
+  const icons = {
+    success: <CheckCircle className="w-5 h-5" />,
+    error: <AlertCircle className="w-5 h-5" />,
+    info: <Info className="w-5 h-5" />,
+    warning: <AlertCircle className="w-5 h-5" />,
+  }
 
   return (
-    <div className="fixed top-4 right-4 z-50 pointer-events-none">
-      <AnimatePresence>
-        {toasts.map((toast) => (
-          <motion.div
-            key={toast.id}
-            initial={{ opacity: 0, y: -20, scale: 0.9 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -20, scale: 0.9 }}
-            transition={{ duration: 0.2 }}
-            className={`mb-3 p-4 rounded-lg border pointer-events-auto ${toastBgColors[toast.type]} shadow-lg`}
-          >
-            <div className="flex items-start gap-3">
-              <div className="flex-shrink-0 mt-0.5">
-                {toastIcons[toast.type]}
-              </div>
-              <div className="flex-1">
-                <p className="text-sm font-medium text-neutral-900">
-                  {toast.message}
-                </p>
-              </div>
-              <button
-                onClick={() => removeToast(toast.id)}
-                className="text-neutral-400 hover:text-neutral-600 flex-shrink-0"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-          </motion.div>
-        ))}
-      </AnimatePresence>
+    <div
+      className={`flex items-center gap-3 px-4 py-3 border rounded-lg ${typeClasses[type]} animate-fadeInUp`}
+    >
+      {icons[type]}
+      <span className="flex-1 text-sm font-medium">{message}</span>
+      <button
+        onClick={() => onClose(id)}
+        className="text-current hover:opacity-70 transition-opacity"
+      >
+        <X className="w-4 h-4" />
+      </button>
     </div>
   )
 }
+
+function ToastContainer() {
+  const { toasts, removeToast } = useToastStore()
+
+  return (
+    <div className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm">
+      {toasts.map((toast) => (
+        <Toast
+          key={toast.id}
+          id={toast.id}
+          message={toast.message}
+          type={toast.type}
+          onClose={removeToast}
+        />
+      ))}
+    </div>
+  )
+}
+
+export default ToastContainer

@@ -1,332 +1,182 @@
-import { useState } from 'react'
-import { motion, AnimatePresence } from 'framer-motion'
-import { useQuery } from '@tanstack/react-query'
-import { getPayments } from '@/api/paymentService'
-import { Card, Skeleton } from '@/components/ui/index'
-import { Button } from '@/components/ui/Button'
-import { Badge } from '@/components/ui/index'
-import { CreditCard, Download, ChevronDown } from 'lucide-react'
-import { format, parseISO } from 'date-fns'
-import { fr } from 'date-fns/locale'
+﻿import { useState } from 'react'
+import AppLayout from '@/components/layout/AppLayout'
+import { Badge, Card, CardBody, Skeleton } from '@/components/ui'
+import { useMyPaymentsQuery } from '@/hooks/usePayments'
+import { useInvoicesQuery } from '@/hooks/useProfile'
+import { Invoice, PaymentStatus } from '@/types/api.types'
+import { formatPrice, formatDate, handleApiError } from '@/utils'
+import { ErrorState } from '@/components/shared/ErrorState'
+import { EmptyState } from '@/components/shared/EmptyState'
+import { CreditCard, FileText } from 'lucide-react'
 
-const statusConfig = {
-  PENDING: { label: 'En attente', color: 'warning' },
-  COMPLETED: { label: 'Complété', color: 'success' },
-  FAILED: { label: 'Échoué', color: 'danger' },
-  REFUNDED: { label: 'Remboursé', color: 'neutral' },
+const statusLabel: Partial<Record<PaymentStatus, string>> = {
+  PENDING: 'En attente',
+  PAID: 'Payé',
+  FAILED: 'Échoué',
+  REFUNDED: 'Remboursé',
+  COMPLETED: 'Payé',
 }
 
-const methodConfig = {
-  CARD: '💳 Carte',
-  CASH: '💵 Espèces',
-  CHECK: '🧾 Chèque',
-  TRANSFER: '🏦 Virement',
+function payVariant(status: PaymentStatus): 'warning' | 'success' | 'danger' | 'gray' {
+  if (status === 'PAID' || status === 'COMPLETED') {
+    return 'success'
+  }
+  if (status === 'PENDING') {
+    return 'warning'
+  }
+  if (status === 'FAILED') {
+    return 'danger'
+  }
+  return 'gray'
 }
 
-export function PaymentsPage() {
-  const [page, setPage] = useState(1)
-  const [expandedPayment, setExpandedPayment] = useState<string | null>(null)
+type TabKey = 'payments' | 'invoices'
 
-  const { data: paymentsData, isLoading } = useQuery({
-    queryKey: ['payments', page],
-    queryFn: () => getPayments({ page, limit: 10 }),
-  })
+function PaymentsPage() {
+  const [tab, setTab] = useState<TabKey>('payments')
+  const paymentsQuery = useMyPaymentsQuery()
+  const invoicesQuery = useInvoicesQuery()
 
-  const containerVariants = {
-    hidden: { opacity: 0 },
-    visible: {
-      opacity: 1,
-      transition: {
-        staggerChildren: 0.1,
-        delayChildren: 0.1,
-      },
-    },
-  }
-
-  const itemVariants = {
-    hidden: { opacity: 0, y: 20 },
-    visible: {
-      opacity: 1,
-      y: 0,
-      transition: { duration: 0.4 },
-    },
-  }
-
-  const totalPages = paymentsData?.meta
-    ? Math.ceil(paymentsData.meta.total / 10)
-    : 1
-
-  const totalAmount = paymentsData?.data?.reduce(
-    (sum: number, payment: any) => sum + payment.amount,
-    0
-  ) || 0
+  const payments = paymentsQuery.data ?? []
+  const invoices = invoicesQuery.data ?? []
 
   return (
-    <div className="space-y-8">
-      {/* Header */}
-      <motion.div
-        initial={{ opacity: 0, y: -20 }}
-        animate={{ opacity: 1, y: 0 }}
-      >
-        <h1 className="text-4xl font-bold mb-2">Historique des paiements</h1>
-        <p className="text-neutral-600">Consultez tous vos paiements.</p>
-      </motion.div>
+    <AppLayout>
+      <section className="space-y-6">
+        <header>
+          <h1 className="text-2xl font-bold tracking-tight text-gray-900 sm:text-3xl">Paiements</h1>
+          <p className="text-sm text-gray-500">Historique des paiements et factures.</p>
+        </header>
 
-      {/* Summary Cards */}
-      <motion.div
-        variants={containerVariants}
-        initial="hidden"
-        animate="visible"
-        className="grid md:grid-cols-3 gap-6"
-      >
-        {/* Total Paid */}
-        <motion.div variants={itemVariants}>
-          {isLoading ? (
-            <Skeleton className="h-32 rounded-2xl" />
-          ) : (
-            <Card className="p-8 hover" hover>
-              <p className="text-neutral-600 text-sm mb-2">Total payé</p>
-              <h2 className="text-4xl font-bold text-primary-500 mb-1">
-                {totalAmount}€
-              </h2>
-              <p className="text-neutral-500 text-xs">
-                {paymentsData?.meta?.total || 0} transaction(s)
-              </p>
-            </Card>
-          )}
-        </motion.div>
-
-        {/* Completed */}
-        <motion.div variants={itemVariants}>
-          {isLoading ? (
-            <Skeleton className="h-32 rounded-2xl" />
-          ) : (
-            <Card className="p-8 hover" hover>
-              <p className="text-neutral-600 text-sm mb-2">Complétés</p>
-              <h2 className="text-4xl font-bold text-green-600 mb-1">
-                {paymentsData?.data?.filter((p: any) => p.status === 'COMPLETED')
-                  .length || 0}
-              </h2>
-              <p className="text-neutral-500 text-xs">Paiements réussis</p>
-            </Card>
-          )}
-        </motion.div>
-
-        {/* Pending */}
-        <motion.div variants={itemVariants}>
-          {isLoading ? (
-            <Skeleton className="h-32 rounded-2xl" />
-          ) : (
-            <Card className="p-8 hover" hover>
-              <p className="text-neutral-600 text-sm mb-2">En attente</p>
-              <h2 className="text-4xl font-bold text-yellow-600 mb-1">
-                {paymentsData?.data?.filter((p: any) => p.status === 'PENDING')
-                  .length || 0}
-              </h2>
-              <p className="text-neutral-500 text-xs">À confirmer</p>
-            </Card>
-          )}
-        </motion.div>
-      </motion.div>
-
-      {/* Payments Table */}
-      <motion.div
-        variants={containerVariants}
-        initial="hidden"
-        animate="visible"
-        className="space-y-4"
-      >
-        <AnimatePresence>
-          {isLoading ? (
-            Array(5)
-              .fill(0)
-              .map((_, i) => (
-                <motion.div key={`skeleton-${i}`} variants={itemVariants}>
-                  <Skeleton className="h-20 rounded-xl" />
-                </motion.div>
-              ))
-          ) : paymentsData?.data && paymentsData.data.length > 0 ? (
-            paymentsData.data.map((payment: any) => {
-              const statusInfo = statusConfig[payment.status as keyof typeof statusConfig]
-              const methodLabel =
-                methodConfig[payment.method as keyof typeof methodConfig]
-
-              return (
-                <motion.div
-                  key={payment.id}
-                  variants={itemVariants}
-                  layout
-                >
-                  <Card
-                    className="cursor-pointer hover transition-all"
-                    hover
-                    onClick={() =>
-                      setExpandedPayment(
-                        expandedPayment === payment.id ? null : payment.id
-                      )
-                    }
-                  >
-                    <div className="p-6">
-                      <div className="flex items-start justify-between mb-4">
-                        <div className="flex items-center gap-4 flex-1">
-                          <div className="w-12 h-12 rounded-lg bg-primary-100 flex items-center justify-center">
-                            <CreditCard className="w-6 h-6 text-primary-600" />
-                          </div>
-
-                          <div className="flex-1">
-                            <h3 className="font-bold">
-                              Paiement #{payment.id.slice(0, 8).toUpperCase()}
-                            </h3>
-                            <p className="text-sm text-neutral-500">
-                              {format(parseISO(payment.createdAt), 'PPp', {
-                                locale: fr,
-                              })}
-                            </p>
-                          </div>
-                        </div>
-
-                        <div className="text-right">
-                          <p className="text-2xl font-bold text-primary-500">
-                            {payment.amount}€
-                          </p>
-                          <Badge variant={statusInfo.color as any} className="mt-2">
-                            {statusInfo.label}
-                          </Badge>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center justify-between pt-4 border-t border-neutral-200">
-                        <div className="flex gap-6 text-sm">
-                          <div>
-                            <p className="text-neutral-500">Méthode</p>
-                            <p className="font-medium">{methodLabel}</p>
-                          </div>
-                          <div>
-                            <p className="text-neutral-500">Référence</p>
-                            <p className="font-medium">
-                              {payment.transactionRef?.slice(0, 8) || 'N/A'}
-                            </p>
-                          </div>
-                        </div>
-
-                        <motion.div
-                          animate={{
-                            rotate: expandedPayment === payment.id ? 180 : 0,
-                          }}
-                          transition={{ duration: 0.2 }}
-                        >
-                          <ChevronDown className="w-5 h-5 text-neutral-400" />
-                        </motion.div>
-                      </div>
-
-                      {/* Expanded Details */}
-                      <AnimatePresence>
-                        {expandedPayment === payment.id && (
-                          <motion.div
-                            initial={{ opacity: 0, height: 0 }}
-                            animate={{ opacity: 1, height: 'auto' }}
-                            exit={{ opacity: 0, height: 0 }}
-                            transition={{ duration: 0.3 }}
-                            className="mt-6 pt-6 border-t border-neutral-200 space-y-4"
-                          >
-                            <div className="grid md:grid-cols-2 gap-4">
-                              <div>
-                                <p className="text-sm text-neutral-600 mb-1">
-                                  ID de commande
-                                </p>
-                                <p className="font-medium">
-                                  {payment.orderId.slice(0, 8)}
-                                </p>
-                              </div>
-                              <div>
-                                <p className="text-sm text-neutral-600 mb-1">
-                                  Référence de transaction
-                                </p>
-                                <p className="font-medium">
-                                  {payment.transactionRef || 'N/A'}
-                                </p>
-                              </div>
-                            </div>
-
-                            <div className="flex gap-3 pt-4">
-                              <Button variant="ghost" size="sm" fullWidth>
-                                Détails
-                              </Button>
-                              <Button
-                                variant="secondary"
-                                size="sm"
-                                fullWidth
-                                className="flex items-center justify-center gap-2"
-                              >
-                                <Download className="w-4 h-4" />
-                                Reçu
-                              </Button>
-                            </div>
-                          </motion.div>
-                        )}
-                      </AnimatePresence>
-                    </div>
-                  </Card>
-                </motion.div>
-              )
-            })
-          ) : (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              className="py-12 text-center"
-            >
-              <CreditCard className="w-16 h-16 text-neutral-300 mx-auto mb-4" />
-              <p className="text-neutral-600 text-lg">Aucun paiement enregistré</p>
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </motion.div>
-
-      {/* Pagination */}
-      {totalPages > 1 && (
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="flex items-center justify-center gap-2 pt-8 border-t border-neutral-200"
-        >
-          <Button
-            variant="ghost"
-            onClick={() => setPage(Math.max(1, page - 1))}
-            disabled={page === 1}
+        <div className="flex gap-2 rounded-xl bg-gray-100 p-1">
+          <button
+            type="button"
+            className={`flex flex-1 items-center justify-center gap-2 rounded-lg py-2 text-sm font-medium ${
+              tab === 'payments' ? 'bg-card text-primary shadow-sm' : 'text-muted-foreground'
+            }`}
+            onClick={() => setTab('payments')}
           >
-            Précédent
-          </Button>
+            <CreditCard className="h-4 w-4" />
+            Paiements
+          </button>
+          <button
+            type="button"
+            className={`flex flex-1 items-center justify-center gap-2 rounded-lg py-2 text-sm font-medium ${
+              tab === 'invoices' ? 'bg-card text-primary shadow-sm' : 'text-muted-foreground'
+            }`}
+            onClick={() => setTab('invoices')}
+          >
+            <FileText className="h-4 w-4" />
+            Factures
+          </button>
+        </div>
 
-          <div className="flex gap-1">
-            {Array.from({ length: totalPages }, (_, i) => i + 1)
-              .slice(Math.max(0, page - 2), Math.min(totalPages, page + 1))
-              .map((p) => (
-                <motion.button
-                  key={p}
-                  whileHover={{ scale: 1.05 }}
-                  whileTap={{ scale: 0.95 }}
-                  onClick={() => setPage(p)}
-                  className={`w-10 h-10 rounded-lg font-medium transition-all ${
-                    page === p
-                      ? 'bg-primary-500 text-white'
-                      : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200'
-                  }`}
-                >
-                  {p}
-                </motion.button>
+        {tab === 'payments' ? (
+          paymentsQuery.isLoading ? (
+            <div className="space-y-2">
+              {Array.from({ length: 5 }).map((_, i) => (
+                <Skeleton key={i} className="h-12 w-full rounded-xl" />
               ))}
+            </div>
+          ) : paymentsQuery.isError ? (
+            <ErrorState
+              message={handleApiError(paymentsQuery.error, 'Impossible de charger les paiements.')}
+              onRetry={() => void paymentsQuery.refetch()}
+            />
+          ) : payments.length === 0 ? (
+            <EmptyState
+              icon={CreditCard}
+              title="Aucun paiement"
+              description={"Vous n'avez pas encore de paiement enregistré."}
+              actionLabel="Voir le menu"
+              actionTo="/menu"
+            />
+          ) : (
+            <Card className="rounded-2xl shadow-sm">
+              <CardBody className="overflow-x-auto p-0 sm:p-6">
+                <table className="min-w-full text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-gray-200 text-xs uppercase tracking-wide text-gray-500">
+                      <th className="px-4 py-3">Date</th>
+                      <th className="px-4 py-3">Référence</th>
+                      <th className="px-4 py-3">Montant</th>
+                      <th className="px-4 py-3">Statut</th>
+                      <th className="px-4 py-3">Méthode</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {payments.map((payment) => (
+                      <tr key={payment.id} className="border-b border-gray-100">
+                        <td className="px-4 py-3 text-gray-700">{formatDate(payment.createdAt)}</td>
+                        <td className="px-4 py-3 font-mono text-xs text-gray-600">
+                          #{payment.id.slice(-10).toUpperCase()}
+                        </td>
+                        <td className="px-4 py-3 font-semibold text-gray-900">{formatPrice(payment.amount)}</td>
+                        <td className="px-4 py-3">
+                          <Badge variant={payVariant(payment.status)}>
+                            {statusLabel[payment.status] ?? payment.status}
+                          </Badge>
+                        </td>
+                        <td className="px-4 py-3 text-gray-700">
+                          {payment.paymentMethod ?? payment.method ?? '—'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </CardBody>
+            </Card>
+          )
+        ) : invoicesQuery.isLoading ? (
+          <div className="space-y-2">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <Skeleton key={i} className="h-12 w-full rounded-xl" />
+            ))}
           </div>
-
-          <Button
-            variant="ghost"
-            onClick={() => setPage(Math.min(totalPages, page + 1))}
-            disabled={page === totalPages}
-          >
-            Suivant
-          </Button>
-        </motion.div>
-      )}
-    </div>
+        ) : invoicesQuery.isError ? (
+          <ErrorState
+            message={handleApiError(invoicesQuery.error, 'Impossible de charger les factures.')}
+            onRetry={() => void invoicesQuery.refetch()}
+          />
+        ) : invoices.length === 0 ? (
+          <EmptyState
+            icon={FileText}
+            title="Aucune facture"
+            description="Aucune facture disponible pour le moment."
+            actionLabel="Mes commandes"
+            actionTo="/orders"
+          />
+        ) : (
+          <Card className="rounded-2xl shadow-sm">
+            <CardBody className="overflow-x-auto p-0 sm:p-6">
+              <table className="min-w-full text-left text-sm">
+                <thead>
+                  <tr className="border-b border-gray-200 text-xs uppercase tracking-wide text-gray-500">
+                    <th className="px-4 py-3">Date</th>
+                    <th className="px-4 py-3">Référence</th>
+                    <th className="px-4 py-3">Montant</th>
+                    <th className="px-4 py-3">Statut</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {invoices.map((inv: Invoice) => (
+                    <tr key={inv.id} className="border-b border-gray-100">
+                      <td className="px-4 py-3 text-gray-700">{formatDate(inv.createdAt)}</td>
+                      <td className="px-4 py-3 font-mono text-xs text-gray-600">
+                        {inv.reference ?? `#${inv.id.slice(-8).toUpperCase()}`}
+                      </td>
+                      <td className="px-4 py-3 font-semibold text-gray-900">{formatPrice(inv.amount)}</td>
+                      <td className="px-4 py-3 text-gray-700">{inv.status ?? '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </CardBody>
+          </Card>
+        )}
+      </section>
+    </AppLayout>
   )
 }
+
+export default PaymentsPage

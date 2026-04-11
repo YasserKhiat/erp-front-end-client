@@ -1,48 +1,56 @@
-import api from './client'
+import api, { unwrapResponse } from './axiosInstance'
+import { normalizeUserFromApi } from '@/lib/normalizeUser'
+import { AuthSuccessData, LoginPayload, RegisterPayload, User } from '@/types/api.types'
+import { isRecord } from './apiEnvelope'
 
-export interface LoginRequest {
-  email: string
-  password: string
-}
-
-export interface RegisterRequest {
-  email: string
-  password: string
-  firstName?: string
-  lastName?: string
-}
-
-export interface AuthResponse {
-  success: boolean
-  data: {
-    user: {
-      id: string
-      email: string
-      fullName: string
-      role: string
-    }
-    accessToken: string
+function normalizeTokenUser(data: AuthSuccessData): { token: string; user: User } {
+  const token =
+    (typeof data.token === 'string' && data.token) ||
+    (typeof data.accessToken === 'string' && data.accessToken) ||
+    ''
+  const userRaw: unknown = data.user
+  if (!token || userRaw === undefined || userRaw === null) {
+    throw new Error('Réponse auth invalide')
   }
-  message?: string
+  const user = normalizeUserFromApi(userRaw)
+  if (!user.email) {
+    throw new Error('Réponse auth invalide (email manquant)')
+  }
+  return { token, user }
 }
 
-export interface ErrorResponse {
-  success: false
-  error: string
-  message: string
+function parseAuthEnvelope(raw: unknown): AuthSuccessData {
+  if (!isRecord(raw)) {
+    throw new Error('Réponse auth invalide')
+  }
+  return {
+    token: typeof raw.token === 'string' ? raw.token : '',
+    accessToken: typeof raw.accessToken === 'string' ? raw.accessToken : undefined,
+    user: raw.user,
+  } as AuthSuccessData
 }
 
-export async function login(credentials: LoginRequest) {
-  const response = await api.post<AuthResponse | ErrorResponse>('/auth/login', credentials)
-  return response.data
-}
-
-export async function register(data: RegisterRequest) {
-  const response = await api.post<AuthResponse | ErrorResponse>('/auth/register', data)
-  return response.data
-}
-
-export async function getHealth() {
-  const response = await api.get('/health')
-  return response.data
+export const authService = {
+  login: async (credentials: LoginPayload) => {
+    const res = await api.post<unknown>('/auth/login', credentials)
+    const raw = unwrapResponse<unknown>(res)
+    return normalizeTokenUser(parseAuthEnvelope(raw))
+  },
+  register: async (payload: RegisterPayload) => {
+    const body: Record<string, unknown> = {
+      email: payload.email.trim(),
+      fullName: payload.fullName.trim(),
+      password: payload.password,
+      role: 'CLIENT',
+    }
+    if (payload.phone?.trim()) {
+      body.phone = payload.phone.trim()
+    }
+    const res = await api.post<unknown>('/auth/register', body)
+    const raw = unwrapResponse<unknown>(res)
+    return normalizeTokenUser(parseAuthEnvelope(raw))
+  },
+  logout: async () => {
+    await api.post('/auth/logout')
+  },
 }
