@@ -9,16 +9,18 @@ export default defineConfig({
       '@': path.resolve(__dirname, './src')
     }
   },
-  // Proxy /api → backend to avoid CORS during local dev (frontend :5174 → API :3000)
   server: {
     port: 5174,
     strictPort: false,
-    open: true,
     proxy: {
       '/api': {
         target: 'http://localhost:3000',
         changeOrigin: true,
-        rewrite: (path) => path.replace(/^\/api/, ''),
+        // We keep /api here, but we need to make sure the backend handles it
+      },
+      '/auth': {
+        target: 'http://localhost:3000',
+        changeOrigin: true,
       },
     },
   },

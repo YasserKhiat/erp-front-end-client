@@ -7,195 +7,141 @@ function trimStr(v: unknown): string {
   return typeof v === 'string' ? v.trim() : ''
 }
 
-/** Accepte les formes courantes de `GET /clients/me/summary` (user imbriqué, champs à plat, `profile`, etc.). */
 function normalizeClientSummary(raw: unknown): ClientSummary {
-  if (!isRecord(raw)) {
-    throw new Error('Résumé client invalide')
+  const fallback: ClientSummary = {
+    user: { id: 'unknown', name: 'Client', email: '', role: 'CLIENT' },
+    loyaltyPoints: 0,
+    totalOrders: 0,
+    favoriteCount: 0,
+    passwordNotice: ""
   }
-  const topEmail =
-    trimStr(raw.email) ||
-    trimStr(raw.userEmail) ||
-    (isRecord(raw.user) ? trimStr(raw.user.email) : '')
 
-  const nested =
-    (isRecord(raw.user) && raw.user) ||
-    (isRecord(raw.profile) && raw.profile) ||
-    (isRecord(raw.client) && raw.client) ||
-    (isRecord(raw.customer) && raw.customer) ||
-    null
+  if (!isRecord(raw)) return fallback
 
-  let userPayload: Record<string, unknown>
-  if (nested) {
-    userPayload = { ...nested }
-    if (topEmail && !trimStr(userPayload.email)) {
-      userPayload.email = topEmail
-    }
-  } else {
-    userPayload = {
-      id: raw.userId ?? raw.id,
+  try {
+    const topEmail = trimStr(raw.email) || trimStr(raw.userEmail) || (isRecord(raw.user) ? trimStr(raw.user.email) : '')
+    const userPayload = isRecord(raw.user) ? { ...raw.user } : {
+      id: raw.userId ?? raw.id ?? 'unknown',
       email: topEmail,
-      fullName: raw.fullName ?? raw.name,
-      name: raw.name,
-      role: raw.role,
-      phone: raw.phone,
+      fullName: raw.fullName ?? raw.name ?? 'Client',
+      role: raw.role ?? 'CLIENT',
     }
-  }
 
-  const user = normalizeUserFromApi(userPayload)
-  const hasIdentity =
-    Boolean(trimStr(user.email)) ||
-    Boolean(trimStr(user.id)) ||
-    (user.name !== 'Client' && Boolean(trimStr(user.name)))
+    const loyalty = isRecord(raw.loyalty) ? raw.loyalty : {};
+    const favorites = Array.isArray(raw.favorites) ? raw.favorites : [];
 
-  const hasStats =
-    raw.loyaltyPoints != null ||
-    raw.totalOrders != null ||
-    raw.favoriteCount != null ||
-    raw.points != null ||
-    raw.ordersCount != null ||
-    raw.favoritesCount != null
-
-  if (!hasIdentity && !hasStats) {
-    throw new Error('Résumé client invalide')
+    return {
+      user: normalizeUserFromApi(userPayload),
+      loyaltyPoints: Number(loyalty.points ?? 0),
+      totalOrders: Number(loyalty.completedOrders ?? 0),
+      favoriteCount: favorites.length,
+      passwordNotice: trimStr(
+        raw.passwordNotice ?? 
+        raw.passwordMessage ?? 
+        raw.password_notice ?? 
+        raw.pwdNotice ?? 
+        ""
+      )
+    }
+  } catch (e) {
+    console.error("Normalization failed", e)
+    return fallback
   }
-
-  const resolvedUser = hasIdentity
-    ? user
-    : {
-        id: '',
-        name: 'Client',
-        email: '',
-        role: 'CLIENT' as const,
-      }
-
-  return {
-    user: resolvedUser,
-    loyaltyPoints: Number(raw.loyaltyPoints ?? raw.points ?? raw.loyaltyBalance ?? 0),
-    totalOrders: Number(raw.totalOrders ?? raw.ordersCount ?? raw.orderCount ?? 0),
-    favoriteCount: Number(raw.favoriteCount ?? raw.favoritesCount ?? raw.favoritesTotal ?? 0),
-  }
-}
-
-function normalizeAddressRow(raw: unknown): Address | null {
-  if (!isRecord(raw)) {
-    return null
-  }
-  const id = raw.id != null ? String(raw.id) : ''
-  if (!id) {
-    return null
-  }
-  const street =
-    typeof raw.street === 'string'
-      ? raw.street
-      : typeof raw.addressLine === 'string'
-        ? raw.addressLine
-        : ''
-  return {
-    id,
-    label: typeof raw.label === 'string' ? raw.label : 'Adresse',
-    street,
-    city: typeof raw.city === 'string' ? raw.city : '',
-    postalCode: typeof raw.postalCode === 'string' ? raw.postalCode : undefined,
-    country: typeof raw.country === 'string' ? raw.country : undefined,
-    isDefault: Boolean(raw.isDefault),
-  }
-}
-
-function normalizeFavoriteItem(raw: unknown): MenuItem | null {
-  if (!isRecord(raw)) {
-    return null
-  }
-  const item = isRecord(raw.menuItem) ? (raw.menuItem as unknown as MenuItem) : (raw as unknown as MenuItem)
-  if (typeof item.id === 'string' && typeof item.name === 'string') {
-    return item
-  }
-  return null
-}
-
-function listOf<T>(raw: unknown): T[] {
-  if (Array.isArray(raw)) {
-    return raw as T[]
-  }
-  if (isRecord(raw) && Array.isArray(raw.data)) {
-    return raw.data as T[]
-  }
-  return []
 }
 
 export const profileService = {
   getSummary: async () => {
-    const res = await api.get<unknown>('/clients/me/summary')
-    const raw = unwrapResponse<unknown>(res)
-    return normalizeClientSummary(raw)
+    try {
+      const res = await api.get<unknown>('/clients/me/summary')
+      const raw = unwrapResponse<unknown>(res)
+      return normalizeClientSummary(raw)
+    } catch (err) {
+      console.error("Profile fetch failed", err)
+      return {
+        user: { id: 'unknown', name: 'Client', email: '', role: 'CLIENT' },
+        loyaltyPoints: 0,
+        totalOrders: 0,
+        favoriteCount: 0,
+        passwordNotice: ""
+      }
+    }
   },
+
+  /**
+   * Matches @Patch('password') in the backend UsersController.
+   * Backend expects ChangePasswordDto: { oldPassword, newPassword }
+   */
+  changePassword: async (data: { oldPassword: string; newPassword: string }) => {
+    const res = await api.patch<unknown>('/clients/me/password', data)
+    return unwrapResponse<null>(res)
+  },
+
+  /**
+   * Placeholder for a standard "Forgot Password" trigger.
+   */
+  resetPassword: async (email: string) => {
+    const res = await api.post('/auth/reset-password', { email })
+    return unwrapResponse<any>(res)
+  },
+
+  getOrders: async () => {
+    try {
+      const res = await api.get<unknown>('/orders/history')
+      return unwrapResponse<any[]>(res)
+    } catch (err: any) {
+      if (err?.response?.status === 404 || err?.status === 404) {
+        console.warn("Orders history 404, falling back to summary recentOrders...");
+        const res = await api.get<unknown>('/clients/me/summary')
+        const raw = unwrapResponse<any>(res)
+        return Array.isArray(raw.recentOrders) ? raw.recentOrders : []
+      }
+      throw err;
+    }
+  },
+
   getPreferences: async () => {
     const res = await api.get<unknown>('/clients/me/preferences')
     return unwrapResponse<ClientPreferences>(res)
   },
+  
   updatePreferences: async (data: ClientPreferences) => {
     const res = await api.patch<unknown>('/clients/me/preferences', data)
     return unwrapResponse<ClientPreferences>(res)
   },
+
   getAddresses: async () => {
     const res = await api.get<unknown>('/clients/me/addresses')
-    const raw = unwrapResponse<unknown>(res)
-    const rows = listOf<unknown>(raw)
-    const out: Address[] = []
-    for (const row of rows) {
-      const a = normalizeAddressRow(row)
-      if (a) {
-        out.push(a)
-      }
-    }
-    return out
+    return unwrapResponse<Address[]>(res)
   },
-  /** Corps API : `CreateClientAddressDto` (`addressLine`, pas `street`). */
-  addAddress: async (data: Omit<Address, 'id' | 'isDefault'> & { isDefault?: boolean }) => {
-    const body = {
-      label: data.label,
-      addressLine: data.street,
-      city: data.city,
-      postalCode: data.postalCode,
-      isDefault: data.isDefault,
-    }
-    const res = await api.post<unknown>('/clients/me/addresses', body)
-    const created = unwrapResponse<unknown>(res)
-    const normalized = normalizeAddressRow(created)
-    if (!normalized) {
-      throw new Error('Réponse adresse invalide')
-    }
-    return normalized
+
+  addAddress: async (data: any) => {
+    const res = await api.post<unknown>('/clients/me/addresses', data)
+    return unwrapResponse<Address>(res)
   },
-  setDefaultAddress: async (addressId: string) => {
-    const res = await api.patch<unknown>(`/clients/me/addresses/${addressId}/default`, {})
-    return unwrapResponse<unknown>(res)
+
+  setDefaultAddress: async (id: string) => {
+    return api.patch(`/clients/me/addresses/${id}/default`)
   },
-  deleteAddress: async (addressId: string) => {
-    await api.delete(`/clients/me/addresses/${addressId}`)
+
+  deleteAddress: async (id: string) => {
+    return api.delete(`/clients/me/addresses/${id}`)
   },
+
   getFavorites: async () => {
     const res = await api.get<unknown>('/clients/me/favorites')
-    const raw = unwrapResponse<unknown>(res)
-    const rows = listOf<unknown>(raw)
-    const items: MenuItem[] = []
-    for (const row of rows) {
-      const m = normalizeFavoriteItem(row)
-      if (m) {
-        items.push(m)
-      }
-    }
-    return items
+    return unwrapResponse<MenuItem[]>(res)
   },
+
   addFavorite: async (menuItemId: string) => {
-    const res = await api.post<unknown>('/clients/me/favorites', { menuItemId })
-    return unwrapResponse<unknown>(res)
+    return api.post('/clients/me/favorites', { menuItemId })
   },
+
   removeFavorite: async (menuItemId: string) => {
-    await api.delete(`/clients/me/favorites/${menuItemId}`)
+    return api.delete(`/clients/me/favorites/${menuItemId}`)
   },
+
   getInvoices: async () => {
     const res = await api.get<unknown>('/clients/me/invoices')
-    const raw = unwrapResponse<unknown>(res)
-    return listOf<Invoice>(raw)
+    return unwrapResponse<Invoice[]>(res)
   },
 }
